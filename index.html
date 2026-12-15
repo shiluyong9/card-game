@@ -273,7 +273,59 @@ function tableHtml(centerHtml, seatsHtml, extraCls) {
   </div>`;
 }
 
-function render() {
+// ---------- 音效与触发动画 ----------
+let _ac=null;
+document.addEventListener('pointerdown',()=>{try{if(!_ac)_ac=new (window.AudioContext||window.webkitAudioContext)();if(_ac.state==='suspended')_ac.resume();}catch(e){}},{once:false});
+function tone(f,d,type,g,slide,delay){if(!_ac)return;const t=_ac.currentTime+(delay||0);const o=_ac.createOscillator(),gn=_ac.createGain();
+  o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,slide),t+d);
+  gn.gain.setValueAtTime(g||0.12,t);gn.gain.exponentialRampToValueAtTime(0.001,t+d);o.connect(gn);gn.connect(_ac.destination);o.start(t);o.stop(t+d+0.05);}
+function noiseBurst(d,g){if(!_ac)return;const t=_ac.currentTime;const len=_ac.sampleRate*d;const buf=_ac.createBuffer(1,len,_ac.sampleRate);
+  const ch=buf.getChannelData(0);for(let i=0;i<len;i++)ch[i]=(Math.random()*2-1)*(1-i/len);
+  const src=_ac.createBufferSource();src.buffer=buf;const gn=_ac.createGain();gn.gain.value=g||0.25;
+  const fl=_ac.createBiquadFilter();fl.type='lowpass';fl.frequency.value=900;src.connect(fl);fl.connect(gn);gn.connect(_ac.destination);src.start(t);}
+const SFX={
+  freeze(){tone(1560,.5,'sine',.14,520);tone(2090,.4,'triangle',.1,700,.07);noiseBurst(.25,.05);},
+  shield(){tone(880,.35,'square',.06);tone(1320,.4,'sine',.12,null,.03);},
+  draw3(){[523,659,784].forEach((f,i)=>tone(f,.16,'triangle',.13,null,i*.09));},
+  double(){tone(392,.35,'sawtooth',.07,784);tone(784,.3,'triangle',.12,null,.16);},
+  plus(){tone(988,.14,'sine',.13);tone(1319,.22,'sine',.13,null,.09);},
+  bust(){noiseBurst(.55,.3);tone(160,.5,'sawtooth',.14,45);},
+  bonus(){[523,659,784,1047].forEach((f,i)=>tone(f,.22,'triangle',.14,null,i*.11));},
+  stop(){tone(784,.12,'sine',.1);tone(1047,.18,'sine',.1,null,.08);},
+  draw(){tone(660,.07,'triangle',.05,880);}
+};
+function showFx(icon,text,color){
+  let ov=document.getElementById('fx-ov');
+  if(!ov){ov=document.createElement('div');ov.id='fx-ov';
+    ov.style.cssText='position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:999';
+    document.body.appendChild(ov);
+    const st=document.createElement('style');
+    st.textContent='@keyframes fxPop{0%{transform:scale(.3) rotate(-10deg);opacity:0}25%{transform:scale(1.25) rotate(3deg);opacity:1}55%{transform:scale(1)}100%{transform:scale(1.05) translateY(-46px);opacity:0}}';
+    document.head.appendChild(st);}
+  const el=document.createElement('div');
+  el.style.cssText='text-align:center;animation:fxPop 1.25s ease forwards;text-shadow:0 4px 18px rgba(0,0,0,.7)';
+  el.innerHTML='<div style="font-size:84px;line-height:1">'+icon+'</div><div style="font-size:24px;font-weight:900;color:'+(color||'#ffd66b')+'">'+text+'</div>';
+  ov.innerHTML='';ov.appendChild(el);
+  setTimeout(()=>{if(el.parentNode)el.remove();},1300);
+}
+let _logSeen=-1;
+function fxFromLog(lines){
+  if(_logSeen<0||lines.length<_logSeen){_logSeen=lines.length;return;}
+  const fresh=lines.slice(_logSeen);_logSeen=lines.length;
+  for(const line of fresh){
+    if(line.includes('冻结了')){SFX.freeze();showFx('❄️','冻结！','#7dd3fc');}
+    else if(line.includes('护盾挡下')){SFX.shield();showFx('🛡️','护盾挡下！','#fcd34d');}
+    else if(line.includes('连抽 3 张')){SFX.draw3();showFx('🃏','连抽3张！','#7dd3fc');}
+    else if(line.includes('【×2】')){SFX.double();showFx('⚡','×2 双倍！','#f0abfc');}
+    else if(/【\+\d】/.test(line)){const m=line.match(/【(\+\d)】/);SFX.plus();showFx('➕',m[1]+' 分','#4ade80');}
+    else if(line.includes('爆炸')){SFX.bust();showFx('💥','爆炸！','#fb7185');}
+    else if(line.includes('奖励 15 分')){SFX.bonus();showFx('🎉','7张奖励 +15','#fcd34d');}
+    else if(line.includes('停手')){SFX.stop();}
+    else if(line.includes('抽到')){SFX.draw();}
+  }
+}
+
+function render() { if (S) fxFromLog(S.log);
   const app = $('app'), bar = $('actionbar'), inner = $('action-inner');
   if (!S) {
     bar.style.display = 'none';
