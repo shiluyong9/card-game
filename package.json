@@ -1,0 +1,1 @@
+{"name":"card-game-online","version":"1.0.0","private":true,"description":"抽牌大作战联机版（2-8人，零依赖 Node 服务）","main":"server.js","scripts":{"start":"node server.js"},"engines":{"node":">=18"}}
