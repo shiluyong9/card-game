@@ -68,7 +68,7 @@ deck: [], discard: [], roundNo: 0, starterIdx: 0, turnIdx: 0,
 pending: null, // {kind:'freeze'|'draw3', by:playerIdx, queue:[kind...]}
     firstExitIdx: null, // 本轮最先退出的玩家，下一轮由他先抽
     seqStack: [], // 连抽3张进行中的序列 [{target, remaining}]，一张一张抽
-log: [], winners: [], version: 0, lastActive: Date.now(), chat: [], chatSeq: 0,
+log: [], winners: [], version: 0, lastActive: Date.now(), chat: [], chatSeq: 0, logTotal: 0, lockUntil: 0,
 };
 rooms.set(code, room);
 return room;
@@ -83,10 +83,7 @@ total: 0, status: 'active', cards: [], lastGain: null, online: false,
 room.players.push(p);
 return p;
 }
-function log(room, msg) {
-room.log.push(msg);
-if (room.log.length > 80) room.log.splice(0, room.log.length - 80);
-}
+function log(room, msg) { room.log.push(msg); room.logTotal++; if (room.log.length > 80) room.log.splice(0, room.log.length - 80); }
 
 // ---------- 计分 ----------
 function numCards(p) { return p.cards.filter(c => c.kind === 'num');}
@@ -118,6 +115,7 @@ return room.deck.pop();
 // 给玩家抽一张并结算。返回 'ok' | 'bust' | 'bonus' | 'action' | 'empty'
 // action 时 card 是冻结/连抽3张，由调用方处理选目标
 function drawOne(room, idx) {
+  room.lockUntil = Date.now() + 1200;
 const p = room.players[idx];
 const card = drawFromDeck(room);
 if (!card) { log(room, '没牌可抽了'); return { result: 'empty', card: null};}
@@ -311,9 +309,10 @@ const p = room.players[idx];
 if (!p ||!p.isBot) return;
 const ver = room.version;
 setTimeout(() => {
-if (room.version!== ver || room.phase!== 'playing') return;
+if (room.phase!== 'playing') return;
+if (room.version!== ver) { scheduleBot(room); return; } // 状态变了就重新排队，别死机
 try { botAct(room, idx);} catch (e) { console.error('bot error', e);}
-}, 900 + crypto.randomInt(700));
+ }, Math.max(900 + crypto.randomInt(700), room.lockUntil - Date.now() + 250));
 }
 function botAct(room, idx) {
 const p = room.players[idx];
@@ -355,7 +354,7 @@ deckLeft: room.deck.length, discardLeft: room.discard.length,
 turnId: room.phase === 'playing'? room.players[room.turnIdx]?.id: null,
 pending: room.pending? { kind: room.pending.kind, byId: room.players[room.pending.by].id}: null,
 seq: room.seqStack.length ? { targetId: room.players[room.seqStack[room.seqStack.length-1].target].id, remaining: room.seqStack[room.seqStack.length-1].remaining } : null,
-winners: room.winners, log: room.log.slice(-40), chat: room.chat.slice(-30),
+winners: room.winners, log: room.log.slice(-40), chat: room.chat.slice(-30), logTotal: room.logTotal, lockUntil: room.lockUntil,
 youId: me? me.id: null,
 hostId: room.players[0]? room.players[0].id: null,
 players: room.players.map(p => ({
@@ -496,18 +495,21 @@ afterAction(room);
 return sendJson(res, { ok: true});
 }
 case 'draw': {
+if (Date.now() < room.lockUntil) return err('等看清这张牌');
 if (room.phase!== 'playing' || room.pending || room.seqStack.length) return err('现在不能抽牌');
 if (room.turnIdx!== myIdx || me.status!== 'active') return err('还没轮到你');
 doDraw(room, myIdx);
 return sendJson(res, { ok: true});
 }
 case 'stop': {
+if (Date.now() < room.lockUntil) return err('等看清这张牌');
 if (room.phase!== 'playing' || room.pending || room.seqStack.length) return err('现在不能停手');
 if (room.turnIdx!== myIdx || me.status!== 'active') return err('还没轮到你');
 doStop(room, myIdx);
 return sendJson(res, { ok: true});
 }
 case 'target': {
+if (Date.now() < room.lockUntil) return err('等看清这张牌');
 if (room.phase!== 'playing' ||!room.pending) return err('现在不用选目标');
 if (room.pending.by!== myIdx) return err('不是你选目标');
 const ti = room.players.findIndex(p => p.id === body.playerId);
@@ -520,7 +522,7 @@ case 'chat': {
   if (!text) return err('消息不能为空');
   room.chat.push({ id: ++room.chatSeq, name: me.name, text, ts: Date.now() });
   if (room.chat.length > 60) room.chat.splice(0, room.chat.length - 60);
-  room.version++; room.lastActive = Date.now();
+  room.lastActive = Date.now(); // 聊天不递增 version，否则会打断机器人已排队的行动
   broadcast(room);
   return sendJson(res, { ok: true });
 }

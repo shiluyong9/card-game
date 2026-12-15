@@ -260,7 +260,7 @@ function seatHtml(p, origIdx, relIdx, n, opts) {
   else if (pos.x < 50) inner = `<div class="seat-inner side">${info}${cards}</div>`;
   else inner = `<div class="seat-inner side">${cards}${info}</div>`;
 
-  return `<div class="seat ${sizeCls} st-${p.status} ${isTurn ? 'turn' : ''} ${selectable ? 'selectable' : ''}"
+  return `<div class="seat ${sizeCls} st-${p.status} ${isTurn ? 'turn' : ''} ${selectable ? 'selectable' : ''}" data-seat-name="${esc(p.name)}" 
       style="left:${pos.x}%;top:${pos.y}%"
       ${selectable ? `onclick="act('target',{playerId:'${p.id}'})"` : ''}>${inner}</div>`;
 }
@@ -276,7 +276,7 @@ function tableHtml(centerHtml, seatsHtml, extraCls) {
 // ---------- 音效与触发动画 ----------
 let _ac=null;
 document.addEventListener('pointerdown',()=>{try{if(!_ac)_ac=new (window.AudioContext||window.webkitAudioContext)();if(_ac.state==='suspended')_ac.resume();}catch(e){}},{once:false});
-function tone(f,d,type,g,slide,delay){if(!_ac)return;const t=_ac.currentTime+(delay||0);const o=_ac.createOscillator(),gn=_ac.createGain();
+function tone(f,d,type,g,slide,delay){if(!_ac||_ac.state==='closed')return;if(_ac.state==='suspended')_ac.resume();const t=_ac.currentTime+(delay||0);const o=_ac.createOscillator(),gn=_ac.createGain();
   o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,slide),t+d);
   gn.gain.setValueAtTime(g||0.12,t);gn.gain.exponentialRampToValueAtTime(0.001,t+d);o.connect(gn);gn.connect(_ac.destination);o.start(t);o.stop(t+d+0.05);}
 function noiseBurst(d,g){if(!_ac)return;const t=_ac.currentTime;const len=_ac.sampleRate*d;const buf=_ac.createBuffer(1,len,_ac.sampleRate);
@@ -322,7 +322,7 @@ function revealCard(icon,title,sub,color){
     +'<div style="font-size:26px;font-weight:900;color:'+(color||'#ffd66b')+'">'+title+'</div>'
     +(sub?'<div style="font-size:15px;color:#e8ecff;margin-top:6px;max-width:280px;line-height:1.5">'+sub+'</div>':'')+'</div>';
   ov.style.display='flex';
-  clearTimeout(ov._t);ov._t=setTimeout(()=>{ov.style.display='none';},2100);
+  clearTimeout(ov._t);ov._t=setTimeout(()=>{ov.style.display='none';},1000);
 }
 const CARD_HELP={
   '冻结':['❄️','你抽到【冻结】','选一名玩家（可自己），带当前分数离场记分，等下一轮','#7dd3fc'],
@@ -330,11 +330,34 @@ const CARD_HELP={
   '护盾':['🛡️','你抽到【护盾】','护住抽牌的人：抽到重复数字时不爆炸，挡完失效','#fcd34d'],
   '×2':['⚡','你抽到【×2 双倍】','抽牌的人本轮数字牌总分翻倍，+分最后另加','#f0abfc']
 };
+// 功能牌从出手者座位飞到目标座位
+function flyCard(fromName,toName,icon){
+  const find=n=>document.querySelector('[data-seat-name="'+CSS.escape(n)+'"]');
+  const a=find(fromName),b=find(toName);
+  if(!a||!b)return;
+  const ra=a.getBoundingClientRect(),rb=b.getBoundingClientRect();
+  const el=document.createElement('div');
+  el.textContent=icon;
+  el.style.cssText='position:fixed;left:0;top:0;z-index:999;font-size:52px;line-height:1;pointer-events:none;filter:drop-shadow(0 6px 14px rgba(0,0,0,.6));transition:transform .85s cubic-bezier(.3,.7,.4,1),opacity .85s';
+  el.style.transform='translate('+(ra.left+ra.width/2-26)+'px,'+(ra.top+ra.height/2-26)+'px) scale(.7) rotate(-14deg)';
+  document.body.appendChild(el);
+  requestAnimationFrame(()=>{requestAnimationFrame(()=>{
+    el.style.transform='translate('+(rb.left+rb.width/2-26)+'px,'+(rb.top+rb.height/2-26)+'px) scale(1.35) rotate(10deg)';
+  });});
+  setTimeout(()=>{el.style.opacity='0';},800);
+  setTimeout(()=>el.remove(),1000);
+}
 let _logSeen=-1;
-function fxFromLog(lines,myName){
-  if(_logSeen<0||lines.length<_logSeen){_logSeen=lines.length;return;}
-  const fresh=lines.slice(_logSeen);_logSeen=lines.length;
+function fxFromLog(lines,myName,total){
+  if(total===undefined)total=lines.length;
+  if(_logSeen<0||total<_logSeen){_logSeen=total;return;}
+  const fresh=lines.slice(Math.max(0,lines.length-(total-_logSeen)));_logSeen=total;
   for(const line of fresh){
+    const bm=line.match(/^(?:💥 )?(.+?) 抽到重复的 (\d+)，(爆炸|护盾挡下)/);
+    if(bm){revealCard('🂠',(bm[1]===myName?'你':bm[1])+' 抽到 '+bm[2]+'（重复）','',bm[3]==='爆炸'?'#fb7185':'#fcd34d');
+      if(bm[3]==='爆炸')setTimeout(()=>{SFX.bust();showFx('💥','爆炸！','#fb7185');},750);
+      else setTimeout(()=>{SFX.shield();showFx('🛡️','护盾挡下！','#fcd34d');},750);
+      continue;}
     const fm=line.match(/^(.+?) 抽到【(.+?)】/);
     if(fm && CARD_HELP[fm[2]]){const h=CARD_HELP[fm[2]];
       revealCard(h[0],(fm[1]===myName?'你':fm[1])+' 抽到【'+fm[2]+'】','',h[3]);}
@@ -342,6 +365,10 @@ function fxFromLog(lines,myName){
       revealCard('➕',(fm[1]===myName?'你':fm[1])+' 抽到【'+fm[2]+'】','','#4ade80');}
     else if(myName && line.startsWith(myName+' 抽到')){
       const n=line.match(/抽到 (\d+)/);if(n)revealCard('🂠','你抽到 '+n[1],'','#ffd66b');}
+    const fz=line.match(/❄️ (.+?) 冻结了 (.+?)，/);
+    const d3=line.match(/🃏 (.+?) 指定 (.+?) 连抽/);
+    if(fz)flyCard(fz[1],fz[2],'❄️');
+    if(d3)flyCard(d3[1],d3[2],'🃏');
     if(line.includes('冻结了')){SFX.freeze();showFx('❄️','冻结！','#7dd3fc');}
     else if(line.includes('护盾挡下')){SFX.shield();showFx('🛡️','护盾挡下！','#fcd34d');}
     else if(line.includes('连抽 3 张')){SFX.draw3();showFx('🃏','连抽3张！','#7dd3fc');}
@@ -393,7 +420,7 @@ function updateChat(){
 async function sendChat(text){try{await api('chat',{text});}catch(e){}}
 function sendChatFromInput(){const inp=document.getElementById('chat-input');const t=inp.value.trim();if(!t)return;inp.value='';sendChat(t);}
 
-function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||{}).name);
+function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||{}).name, S.logTotal);
   const app = $('app'), bar = $('actionbar'), inner = $('action-inner');
   if (!S) {
     bar.style.display = 'none';
@@ -454,7 +481,7 @@ function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||
     html += `<div class="banner">${S.pending.byId === S.youId ? what : esc(by.name) + ' 正在选目标…'}</div>`;
   }
 
-  const canSelect = S.pending && S.pending.byId === S.youId;
+  const canSelect = S.pending && S.pending.byId === S.youId && !(S.lockUntil && Date.now() < S.lockUntil);
   const cur = S.players.find(p => p.id === S.turnId);
   const tip = S.phase === 'gameEnd' ? '🏆 游戏结束'
     : S.phase === 'roundEnd' ? '本轮结束'
@@ -475,7 +502,10 @@ function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||
   if (S) updateChat();
 
   bar.style.display = 'block';
-  if (S.phase === 'playing') {
+  if (S.phase === 'playing' && S.lockUntil && Date.now() < S.lockUntil) {
+    inner.innerHTML = `<div class="hint">👀 看清这张牌…</div>`;
+    setTimeout(render, S.lockUntil - Date.now() + 60);
+  } else if (S.phase === 'playing') {
     if (S.pending) {
       inner.innerHTML = `<div class="hint">${canSelect ? '👆 点桌边一名玩家选目标（可以选自己）' : '等对方选目标…'}</div>`;
     } else if (S.seq) {
