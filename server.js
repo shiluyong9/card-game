@@ -66,6 +66,7 @@ const room = {
 code, players: [], phase: 'lobby', // lobby | playing | roundEnd | gameEnd
 deck: [], discard: [], roundNo: 0, starterIdx: 0, turnIdx: 0,
 pending: null, // {kind:'freeze'|'draw3', by:playerIdx, queue:[kind...]}
+    firstExitIdx: null, // 本轮最先退出的玩家，下一轮由他先抽
 log: [], winners: [], version: 0, lastActive: Date.now(),
 };
 rooms.set(code, room);
