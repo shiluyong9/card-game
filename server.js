@@ -67,6 +67,7 @@ code, players: [], phase: 'lobby', // lobby | playing | roundEnd | gameEnd
 deck: [], discard: [], roundNo: 0, starterIdx: 0, turnIdx: 0,
 pending: null, // {kind:'freeze'|'draw3', by:playerIdx, queue:[kind...]}
     firstExitIdx: null, // 本轮最先退出的玩家，下一轮由他先抽
+    seqStack: [], // 连抽3张进行中的序列 [{target, remaining}]，一张一张抽
 log: [], winners: [], version: 0, lastActive: Date.now(),
 };
 rooms.set(code, room);
@@ -201,73 +202,98 @@ log(room, '—— 第 ' + room.roundNo + ' 轮开始，' + room.players[room.sta
 
 // 每次动作后调用：推进回合 / 结束本轮 / 触发机器人
 function afterAction(room) {
-room.version++;
-room.lastActive = Date.now();
-if (room.phase === 'playing' &&!room.pending) {
-if (activeIdxs(room).length === 0) endRound(room);
-}
-broadcast(room);
-scheduleBot(room);
+  room.version++;
+  room.lastActive = Date.now();
+  if (room.phase === 'playing' && !room.pending && room.seqStack.length === 0) {
+    if (activeIdxs(room).length === 0) endRound(room);
+  }
+  broadcast(room);
+  scheduleBot(room);
 }
 function advanceTurn(room) {
-const nxt = nextActive(room, room.turnIdx);
-if (nxt >= 0) room.turnIdx = nxt;
+  const nxt = nextActive(room, room.turnIdx);
+  if (nxt >= 0) room.turnIdx = nxt;
+}
+// 连抽3张：一张一张抽（间隔让所有人看清），爆炸/奖励立刻结束该序列，
+// 抽到功能牌当场使用（先选目标生效，再继续抽剩下的）——2026-12-15 大哥定
+function processSeq(room) {
+  if (room.phase !== 'playing') return;
+  while (room.seqStack.length) {
+    const seq = room.seqStack[room.seqStack.length - 1];
+    const target = room.players[seq.target];
+    if (target.status !== 'active' || seq.remaining <= 0) { room.seqStack.pop(); continue; }
+    break;
+  }
+  if (!room.seqStack.length) {
+    advanceTurn(room);
+    afterAction(room);
+    return;
+  }
+  const seq = room.seqStack[room.seqStack.length - 1];
+  const r = drawOne(room, seq.target);
+  seq.remaining--;
+  if (r.result === 'action') {
+    // 功能牌当场使用：由抽到它的人立刻选目标
+    room.pending = { kind: r.card.kind, by: seq.target, queue: [], fromSeq: true };
+    afterAction(room);
+    return;
+  }
+  if (r.result === 'bust' || r.result === 'bonus' || r.result === 'empty') {
+    room.seqStack.pop(); // 爆炸/奖励，剩下的不抽了
+  }
+  afterAction(room);
+  if (room.phase === 'playing' && !room.pending && room.seqStack.length) {
+    setTimeout(() => processSeq(room), 1200);
+  } else if (room.phase === 'playing' && !room.pending && !room.seqStack.length) {
+    advanceTurn(room); // 爆炸/奖励结束序列，推进到下一位
+    afterAction(room);
+  }
+}
+function continueSeq(room) {
+  afterAction(room);
+  if (room.phase === 'playing' && !room.pending) {
+    if (room.seqStack.length) setTimeout(() => processSeq(room), 900);
+    else { advanceTurn(room); afterAction(room); }
+  }
 }
 
 // ---------- 动作 ----------
 function doDraw(room, idx) {
-const r = drawOne(room, idx);
-if (r.result === 'action') {
-room.pending = { kind: r.card.kind, by: idx, queue: []};
-} else {
-advanceTurn(room);
-}
-afterAction(room);
+  const r = drawOne(room, idx);
+  if (r.result === 'action') {
+    room.pending = { kind: r.card.kind, by: idx, queue: [] };
+  } else {
+    advanceTurn(room);
+  }
+  afterAction(room);
 }
 function doStop(room, idx) {
-const p = room.players[idx];
-const gain = bank(room, p, 'stopped');
-log(room, p.name + ' 停手，本轮 ' + gain + ' 分记入计分板（总分 ' + p.total + '）');
-advanceTurn(room);
-afterAction(room);
+  const p = room.players[idx];
+  const gain = bank(room, p, 'stopped');
+  log(room, p.name + ' 停手，本轮 ' + gain + ' 分记入计分板（总分 ' + p.total + '）');
+  advanceTurn(room);
+  afterAction(room);
 }
 function doTarget(room, idx, targetIdx) {
-const pend = room.pending;
-const chooser = room.players[idx];
-const target = room.players[targetIdx];
-const queue = pend.queue.slice();
-room.pending = null;
-room.discard.push({ kind: pend.kind});
+  const pend = room.pending;
+  const chooser = room.players[idx];
+  const target = room.players[targetIdx];
+  room.pending = null;
+  room.discard.push({ kind: pend.kind });
 
-if (pend.kind === 'freeze') {
-const gain = bank(room, target, 'frozen');
-log(room, '❄️ ' + chooser.name + ' 冻结了 ' + target.name + '，' + target.name + ' 带 ' + gain + ' 分离场（总分 ' + target.total + '）');
-} else { // draw3
-log(room, '🃏 ' + chooser.name + ' 指定 ' + target.name + ' 立刻连抽 3 张');
-for (let i = 0; i < 3; i++) {
-if (target.status!== 'active') break;
-const r = drawOne(room, targetIdx);
-if (r.result === 'action') queue.push(r.card.kind);
-if (r.result === 'bust' || r.result === 'bonus' || r.result === 'empty') break;
-}
-if (target.status!== 'active' && queue.length) {
-for (const k of queue) room.discard.push({ kind: k});
-queue.length = 0;
-}
-}
-
-if (queue.length && chooser.status === 'active' || queue.length && pend.kind === 'draw3' && target.status === 'active') {
-// 连抽中抽到的功能牌，由抽到它的人（连抽的目标）依次选目标
-const nextBy = pend.kind === 'draw3'? targetIdx: idx;
-if (room.players[nextBy].status === 'active') {
-room.pending = { kind: queue[0], by: nextBy, queue: queue.slice(1)};
-afterAction(room);
-return;
-}
-for (const k of queue) room.discard.push({ kind: k});
-}
-advanceTurn(room);
-afterAction(room);
+  if (pend.kind === 'freeze') {
+    const gain = bank(room, target, 'frozen');
+    log(room, '❄️ ' + chooser.name + ' 冻结了 ' + target.name + '，' + target.name + ' 带 ' + gain + ' 分离场（总分 ' + target.total + '）');
+  } else { // draw3：开启连抽序列，一张一张抽
+    log(room, '🃏 ' + chooser.name + ' 指定 ' + target.name + ' 连抽 3 张（一张一张抽）');
+    room.seqStack.push({ target: targetIdx, remaining: 3 });
+    afterAction(room);
+    setTimeout(() => processSeq(room), 900);
+    return;
+  }
+  // 冻结结算完：若在连抽序列中，继续抽剩下的；否则推进回合
+  if (pend.fromSeq || room.seqStack.length) continueSeq(room);
+  else { advanceTurn(room); afterAction(room); }
 }
 
 // ---------- 机器人 ----------

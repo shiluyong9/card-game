@@ -308,11 +308,40 @@ function showFx(icon,text,color){
   ov.innerHTML='';ov.appendChild(el);
   setTimeout(()=>{if(el.parentNode)el.remove();},1300);
 }
+// 抽到牌时桌心放大展示 + 使用说明
+function revealCard(icon,title,sub,color){
+  let ov=document.getElementById('reveal-ov');
+  if(!ov){ov=document.createElement('div');ov.id='reveal-ov';
+    ov.style.cssText='position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:1000;background:rgba(5,8,20,.45)';
+    document.body.appendChild(ov);
+    const st=document.createElement('style');
+    st.textContent='@keyframes revealFlip{0%{transform:perspective(600px) rotateY(90deg) scale(.6);opacity:0}35%{transform:perspective(600px) rotateY(0) scale(1.08);opacity:1}55%{transform:scale(1)}100%{transform:scale(1);opacity:1}}';
+    document.head.appendChild(st);}
+  ov.innerHTML='<div style="text-align:center;animation:revealFlip .55s ease;background:rgba(10,14,32,.92);border:2px solid '+(color||'#ffd66b')+';border-radius:20px;padding:22px 30px;box-shadow:0 18px 50px rgba(0,0,0,.7)">'
+    +'<div style="font-size:72px;line-height:1.1">'+icon+'</div>'
+    +'<div style="font-size:26px;font-weight:900;color:'+(color||'#ffd66b')+'">'+title+'</div>'
+    +(sub?'<div style="font-size:15px;color:#e8ecff;margin-top:6px;max-width:280px;line-height:1.5">'+sub+'</div>':'')+'</div>';
+  ov.style.display='flex';
+  clearTimeout(ov._t);ov._t=setTimeout(()=>{ov.style.display='none';},2100);
+}
+const CARD_HELP={
+  '冻结':['❄️','你抽到【冻结】','选一名玩家（可自己），带当前分数离场记分，等下一轮','#7dd3fc'],
+  '连抽3张':['🃏','你抽到【连抽3张】','指定一名玩家立刻连抽 3 张，一张一张抽，爆炸就停','#7dd3fc'],
+  '护盾':['🛡️','你抽到【护盾】','护住抽牌的人：抽到重复数字时不爆炸，挡完失效','#fcd34d'],
+  '×2':['⚡','你抽到【×2 双倍】','抽牌的人本轮数字牌总分翻倍，+分最后另加','#f0abfc']
+};
 let _logSeen=-1;
-function fxFromLog(lines){
+function fxFromLog(lines,myName){
   if(_logSeen<0||lines.length<_logSeen){_logSeen=lines.length;return;}
   const fresh=lines.slice(_logSeen);_logSeen=lines.length;
   for(const line of fresh){
+    const fm=line.match(/^(.+?) 抽到【(.+?)】/);
+    if(fm && CARD_HELP[fm[2]]){const h=CARD_HELP[fm[2]];
+      revealCard(h[0],(fm[1]===myName?'你':fm[1])+' 抽到【'+fm[2]+'】','',h[3]);}
+    else if(fm && /^\+\d$/.test(fm[2])){
+      revealCard('➕',(fm[1]===myName?'你':fm[1])+' 抽到【'+fm[2]+'】','','#4ade80');}
+    else if(myName && line.startsWith(myName+' 抽到')){
+      const n=line.match(/抽到 (\d+)/);if(n)revealCard('🂠','你抽到 '+n[1],'','#ffd66b');}
     if(line.includes('冻结了')){SFX.freeze();showFx('❄️','冻结！','#7dd3fc');}
     else if(line.includes('护盾挡下')){SFX.shield();showFx('🛡️','护盾挡下！','#fcd34d');}
     else if(line.includes('连抽 3 张')){SFX.draw3();showFx('🃏','连抽3张！','#7dd3fc');}
@@ -325,7 +354,7 @@ function fxFromLog(lines){
   }
 }
 
-function render() { if (S) fxFromLog(S.log);
+function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||{}).name);
   const app = $('app'), bar = $('actionbar'), inner = $('action-inner');
   if (!S) {
     bar.style.display = 'none';
@@ -443,4 +472,3 @@ function render() { if (S) fxFromLog(S.log);
 </script>
 </body>
 </html>
-
