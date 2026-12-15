@@ -478,6 +478,8 @@ function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||
   if (S.phase === 'playing') {
     if (S.pending) {
       inner.innerHTML = `<div class="hint">${canSelect ? '👆 点桌边一名玩家选目标（可以选自己）' : '等对方选目标…'}</div>`;
+    } else if (S.seq) {
+      inner.innerHTML = `<div class="hint">🃏 连抽3张进行中，一张一张抽…</div>`;
     } else if (S.turnId === S.youId && me && me.status === 'active') {
       inner.innerHTML = `<div class="row">
         <button class="btn-main" onclick="act('draw')">🃏 抽牌</button>

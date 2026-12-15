@@ -97,6 +97,7 @@ const hasDouble = p.cards.some(c => c.kind === 'double');
 return numSum * (hasDouble? 2: 1) + plusSum;
 }
 function bank(room, p, status, bonus) {
+if (room.firstExitIdx === null) room.firstExitIdx = room.players.indexOf(p);
 const gain = calcScore(p) + (bonus || 0);
 p.total += gain;
 p.lastGain = gain;
@@ -130,6 +131,7 @@ log(room, p.name + ' 抽到重复的 ' + card.value + '，护盾挡下，没爆�
 return { result: 'ok', card};
 }
 p.cards.push(card);
+if (room.firstExitIdx === null) room.firstExitIdx = idx;
 p.status = 'bust';
 p.lastGain = 0;
 log(room, '💥 ' + p.name + ' 抽到重复的 ' + card.value + '，爆炸！本轮 0 分');
@@ -145,12 +147,12 @@ return { result: 'bonus', card};
 return { result: 'ok', card};
 }
 if (card.kind === 'freeze' || card.kind === 'draw3') {
-log(room, p.name + ' 抽到');
+log(room, p.name + ' 抽到【' + cardName(card) + '】');
 return { result: 'action', card};
 }
 // plus / double / shield 直接放面前
 p.cards.push(card);
-log(room, p.name + ' 抽到（本轮 ' + calcScore(p) + ' 分）');
+log(room, p.name + ' 抽到【' + cardName(card) + '】（本轮 ' + calcScore(p) + ' 分）');
 return { result: 'ok', card};
 }
 
@@ -188,13 +190,15 @@ function startRound(room, first) {
 room.roundNo++;
 for (const p of room.players) { p.status = 'active'; p.cards = []; p.lastGain = null;}
 room.pending = null;
+room.seqStack = [];
 if (first) {
 room.starterIdx = crypto.randomInt(room.players.length);
 room.deck = buildDeck();
 room.discard = [];
 } else {
-room.starterIdx = (room.starterIdx + 1) % room.players.length;
+room.starterIdx = room.firstExitIdx !== null ? room.firstExitIdx : (room.starterIdx + 1) % room.players.length;
 }
+room.firstExitIdx = null;
 room.turnIdx = room.starterIdx;
 room.phase = 'playing';
 log(room, '—— 第 ' + room.roundNo + ' 轮开始，' + room.players[room.starterIdx].name + ' 先抽（牌堆剩 ' + room.deck.length + ' 张）——');
@@ -299,6 +303,7 @@ function doTarget(room, idx, targetIdx) {
 // ---------- 机器人 ----------
 function scheduleBot(room) {
 if (room.phase!== 'playing') return;
+if (room.seqStack.length && !room.pending) return;
 let idx = -1;
 if (room.pending) idx = room.pending.by;
 else idx = room.turnIdx;
@@ -330,7 +335,7 @@ target = others.length
 doTarget(room, idx, target);
 return;
 }
-if (room.turnIdx!== idx || p.status!== 'active') return;
+if (room.seqStack.length || room.turnIdx!== idx || p.status!== 'active') return;
 const score = calcScore(p);
 const nums = numCards(p).length;
 // 简单策略：分数越高越保守；接近 7 张奖励时更敢抽
@@ -349,6 +354,7 @@ code: room.code, phase: room.phase, roundNo: room.roundNo,
 deckLeft: room.deck.length, discardLeft: room.discard.length,
 turnId: room.phase === 'playing'? room.players[room.turnIdx]?.id: null,
 pending: room.pending? { kind: room.pending.kind, byId: room.players[room.pending.by].id}: null,
+seq: room.seqStack.length ? { targetId: room.players[room.seqStack[room.seqStack.length-1].target].id, remaining: room.seqStack[room.seqStack.length-1].remaining } : null,
 winners: room.winners, log: room.log.slice(-40), chat: room.chat.slice(-30),
 youId: me? me.id: null,
 hostId: room.players[0]? room.players[0].id: null,
