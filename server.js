@@ -68,7 +68,7 @@ deck: [], discard: [], roundNo: 0, starterIdx: 0, turnIdx: 0,
 pending: null, // {kind:'freeze'|'draw3', by:playerIdx, queue:[kind...]}
     firstExitIdx: null, // 本轮最先退出的玩家，下一轮由他先抽
     seqStack: [], // 连抽3张进行中的序列 [{target, remaining}]，一张一张抽
-log: [], winners: [], version: 0, lastActive: Date.now(),
+log: [], winners: [], version: 0, lastActive: Date.now(), chat: [], chatSeq: 0,
 };
 rooms.set(code, room);
 return room;
@@ -349,7 +349,7 @@ code: room.code, phase: room.phase, roundNo: room.roundNo,
 deckLeft: room.deck.length, discardLeft: room.discard.length,
 turnId: room.phase === 'playing'? room.players[room.turnIdx]?.id: null,
 pending: room.pending? { kind: room.pending.kind, byId: room.players[room.pending.by].id}: null,
-winners: room.winners, log: room.log.slice(-40),
+winners: room.winners, log: room.log.slice(-40), chat: room.chat.slice(-30),
 youId: me? me.id: null,
 hostId: room.players[0]? room.players[0].id: null,
 players: room.players.map(p => ({
@@ -490,13 +490,13 @@ afterAction(room);
 return sendJson(res, { ok: true});
 }
 case 'draw': {
-if (room.phase!== 'playing' || room.pending) return err('现在不能抽牌');
+if (room.phase!== 'playing' || room.pending || room.seqStack.length) return err('现在不能抽牌');
 if (room.turnIdx!== myIdx || me.status!== 'active') return err('还没轮到你');
 doDraw(room, myIdx);
 return sendJson(res, { ok: true});
 }
 case 'stop': {
-if (room.phase!== 'playing' || room.pending) return err('现在不能停手');
+if (room.phase!== 'playing' || room.pending || room.seqStack.length) return err('现在不能停手');
 if (room.turnIdx!== myIdx || me.status!== 'active') return err('还没轮到你');
 doStop(room, myIdx);
 return sendJson(res, { ok: true});
@@ -508,6 +508,15 @@ const ti = room.players.findIndex(p => p.id === body.playerId);
 if (ti < 0 || room.players[ti].status!== 'active') return err('只能选还在本轮的玩家');
 doTarget(room, myIdx, ti);
 return sendJson(res, { ok: true});
+}
+case 'chat': {
+  const text = String(body.text || '').trim().slice(0, 60);
+  if (!text) return err('消息不能为空');
+  room.chat.push({ id: ++room.chatSeq, name: me.name, text, ts: Date.now() });
+  if (room.chat.length > 60) room.chat.splice(0, room.chat.length - 60);
+  room.version++; room.lastActive = Date.now();
+  broadcast(room);
+  return sendJson(res, { ok: true });
 }
 case 'nextRound': {
 if (room.phase!== 'roundEnd') return err('本轮还没结束');

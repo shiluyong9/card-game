@@ -354,6 +354,45 @@ function fxFromLog(lines,myName){
   }
 }
 
+// ---------- 聊天 + 表情 ----------
+const EMOJIS=['🌹','💩','😂','🤣','👍','👏','🎉','😱','❤️','🔥','🍺','🐷','😎','🙏','💪','🎲'];
+let _chatSeen=-1;
+function floatEmoji(name,text){
+  const el=document.createElement('div');
+  el.style.cssText='position:fixed;left:'+(18+Math.random()*60)+'%;bottom:110px;z-index:998;text-align:center;pointer-events:none;animation:floatUp 2.4s ease forwards';
+  el.innerHTML='<div style="font-size:56px;line-height:1">'+text+'</div><div style="font-size:12px;font-weight:800;color:#fff;text-shadow:0 1px 4px #000">'+name+'</div>';
+  if(!document.getElementById('float-style')){const st=document.createElement('style');st.id='float-style';
+    st.textContent='@keyframes floatUp{0%{transform:translateY(0) scale(.5);opacity:0}18%{transform:translateY(-30px) scale(1.15);opacity:1}100%{transform:translateY(-260px) scale(1);opacity:0}}';
+    document.head.appendChild(st);}
+  document.body.appendChild(el);setTimeout(()=>el.remove(),2500);
+}
+function ensureChat(){
+  if(document.getElementById('chat-panel'))return;
+  const panel=document.createElement('div');panel.id='chat-panel';
+  panel.style.cssText='max-width:640px;margin:10px auto 90px;background:rgba(10,14,32,.75);border:1px solid rgba(255,214,107,.35);border-radius:14px;padding:10px';
+  panel.innerHTML='<div style="font-weight:900;color:#ffd66b;font-size:13px;margin-bottom:6px">💬 聊天</div>'
+    +'<div id="chat-msgs" style="max-height:110px;overflow-y:auto;font-size:13px;line-height:1.7;color:#e8ecff"></div>'
+    +'<div style="display:flex;flex-wrap:wrap;gap:4px;margin:8px 0">'
+    +EMOJIS.map(e=>'<button onclick="sendChat(\''+e+'\')" style="font-size:22px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:3px 7px;cursor:pointer">'+e+'</button>').join('')
+    +'</div>'
+    +'<div style="display:flex;gap:6px"><input id="chat-input" maxlength="60" placeholder="说点什么…" style="flex:1;padding:9px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.35);color:#fff;font-size:14px">'
+    +'<button onclick="sendChatFromInput()" style="padding:9px 16px;border-radius:10px;border:0;background:#ffd66b;color:#5a3b00;font-weight:900;cursor:pointer">发送</button></div>';
+  document.body.appendChild(panel);
+  document.getElementById('chat-input').addEventListener('keydown',e=>{if(e.key==='Enter')sendChatFromInput();});
+}
+function updateChat(){
+  ensureChat();
+  const msgs=(S&&S.chat)||[];
+  const box=document.getElementById('chat-msgs');
+  box.innerHTML=msgs.map(m=>'<div><b style="color:#ffd66b">'+esc(m.name)+'：</b>'+esc(m.text)+'</div>').join('')||'<div style="color:#8b93b8">还没人说话，点个表情热热场</div>';
+  box.scrollTop=box.scrollHeight;
+  if(_chatSeen<0){_chatSeen=msgs.length?msgs[msgs.length-1].id:0;return;}
+  for(const m of msgs){if(m.id>_chatSeen){_chatSeen=m.id;
+    if([...m.text].length<=2)floatEmoji(esc(m.name),esc(m.text));}}
+}
+async function sendChat(text){try{await api('chat',{text});}catch(e){}}
+function sendChatFromInput(){const inp=document.getElementById('chat-input');const t=inp.value.trim();if(!t)return;inp.value='';sendChat(t);}
+
 function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||{}).name);
   const app = $('app'), bar = $('actionbar'), inner = $('action-inner');
   if (!S) {
@@ -433,6 +472,7 @@ function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||
   html += `<div class="log" id="log">${S.log.map(esc).join('<br>')}</div>`;
   app.innerHTML = html;
   const logEl = $('log'); if (logEl) logEl.scrollTop = logEl.scrollHeight;
+  if (S) updateChat();
 
   bar.style.display = 'block';
   if (S.phase === 'playing') {
