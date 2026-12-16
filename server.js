@@ -42,9 +42,9 @@ function buildDeck() {
 const deck = [];
 deck.push({ kind: 'num', value: 0});
 for (let v = 1; v <= 12; v++) for (let i = 0; i < v; i++) deck.push({ kind: 'num', value: v});
-for (let i = 0; i < 2; i++) deck.push({ kind: 'freeze'});
-for (let i = 0; i < 2; i++) deck.push({ kind: 'shield'});
-for (let i = 0; i < 2; i++) deck.push({ kind: 'draw3'});
+for (let i = 0; i < 3; i++) deck.push({ kind: 'freeze'});
+for (let i = 0; i < 3; i++) deck.push({ kind: 'shield'});
+for (let i = 0; i < 3; i++) deck.push({ kind: 'draw3'});
 deck.push({ kind: 'double'});
 for (const v of [1, 4, 6, 8]) deck.push({ kind: 'plus', value: v});
 return shuffle(deck);
