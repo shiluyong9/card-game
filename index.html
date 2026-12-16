@@ -420,7 +420,7 @@ function updateChat(){
 async function sendChat(text){try{await api('chat',{text});}catch(e){}}
 function sendChatFromInput(){const inp=document.getElementById('chat-input');const t=inp.value.trim();if(!t)return;inp.value='';sendChat(t);}
 
-function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||{}).name, S.logTotal);
+function render() { if (S && S.lockMs > 0 && window._lockVer !== S.logTotal) { window._lockVer = S.logTotal; window._lockEnd = Date.now() + S.lockMs; } if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||{}).name, S.logTotal);
   const app = $('app'), bar = $('actionbar'), inner = $('action-inner');
   if (!S) {
     bar.style.display = 'none';
@@ -481,7 +481,7 @@ function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||
     html += `<div class="banner">${S.pending.byId === S.youId ? what : esc(by.name) + ' 正在选目标…'}</div>`;
   }
 
-  const canSelect = S.pending && S.pending.byId === S.youId && !(S.lockUntil && Date.now() < S.lockUntil);
+  const canSelect = S.pending && S.pending.byId === S.youId && !(S.lockMs > 0 && Date.now() < (window._lockEnd || 0));
   const cur = S.players.find(p => p.id === S.turnId);
   const tip = S.phase === 'gameEnd' ? '🏆 游戏结束'
     : S.phase === 'roundEnd' ? '本轮结束'
@@ -502,9 +502,9 @@ function render() { if (S) fxFromLog(S.log, (S.players.find(p=>p.id===S.youId)||
   if (S) updateChat();
 
   bar.style.display = 'block';
-  if (S.phase === 'playing' && S.lockUntil && Date.now() < S.lockUntil) {
+  if (S.phase === 'playing' && S.lockMs > 0 && Date.now() < (window._lockEnd || 0)) {
     inner.innerHTML = `<div class="hint">👀 看清这张牌…</div>`;
-    setTimeout(render, S.lockUntil - Date.now() + 60);
+    setTimeout(render, window._lockEnd - Date.now() + 60);
   } else if (S.phase === 'playing') {
     if (S.pending) {
       inner.innerHTML = `<div class="hint">${canSelect ? '👆 点桌边一名玩家选目标（可以选自己）' : '等对方选目标…'}</div>`;

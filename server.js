@@ -354,7 +354,7 @@ deckLeft: room.deck.length, discardLeft: room.discard.length,
 turnId: room.phase === 'playing'? room.players[room.turnIdx]?.id: null,
 pending: room.pending? { kind: room.pending.kind, byId: room.players[room.pending.by].id}: null,
 seq: room.seqStack.length ? { targetId: room.players[room.seqStack[room.seqStack.length-1].target].id, remaining: room.seqStack[room.seqStack.length-1].remaining } : null,
-winners: room.winners, log: room.log.slice(-40), chat: room.chat.slice(-30), logTotal: room.logTotal, lockUntil: room.lockUntil,
+winners: room.winners, log: room.log.slice(-40), chat: room.chat.slice(-30), logTotal: room.logTotal, lockMs: Math.max(0, room.lockUntil - Date.now()),
 youId: me? me.id: null,
 hostId: room.players[0]? room.players[0].id: null,
 players: room.players.map(p => ({
